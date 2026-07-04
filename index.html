@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cámara con Filtros en Vivo</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --accent: #5eead4;
+    --text: #e8e8ec;
+    --muted: #8b8f9a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 24px 16px 48px;
+  }
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+  p.subtitle {
+    color: var(--muted);
+    margin: 0 0 20px;
+    font-size: 0.9rem;
+    text-align: center;
+  }
+  .video-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 720px;
+    aspect-ratio: 4 / 3;
+    background: #000;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    border: 1px solid #2a2e38;
+  }
+  video { display: none; }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .status {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(0,0,0,0.55);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .controls {
+    width: 100%;
+    max-width: 720px;
+    margin-top: 20px;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 16px;
+  }
+  button.filter-btn {
+    background: var(--panel);
+    border: 1px solid #2a2e38;
+    color: var(--text);
+    padding: 9px 16px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: all 0.15s ease;
+  }
+  button.filter-btn:hover { border-color: var(--accent); }
+  button.filter-btn.active {
+    background: var(--accent);
+    color: #0f1115;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .action-btn {
+    background: transparent;
+    border: 1px solid #2a2e38;
+    color: var(--text);
+    padding: 10px 18px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+  .action-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .action-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .hint {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 16px;
+    max-width: 500px;
+    line-height: 1.5;
+  }
+  .error-box {
+    max-width: 720px;
+    background: #2a1616;
+    border: 1px solid #5a2a2a;
+    color: #ffb4b4;
+    padding: 14px 16px;
+    border-radius: 10px;
+    margin-top: 16px;
+    font-size: 0.85rem;
+    display: none;
+  }
+  .sliders {
+    width: 100%;
+    max-width: 720px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 18px;
+    background: var(--panel);
+    border: 1px solid #2a2e38;
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .slider-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .slider-group label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    color: var(--text);
+  }
+  .slider-group label span {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .slider-group input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 4px;
+    background: #2a2e38;
+    outline: none;
+  }
+  .slider-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    border: 2px solid #0f1115;
+  }
+  .slider-group input[type="range"]::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    border: 2px solid #0f1115;
+  }
+</style>
+</head>
+<body>
+
+  <h1>📷 Cámara con Filtros en Vivo</h1>
+  <p class="subtitle">Activa tu cámara y aplica efectos en tiempo real</p>
+
+  <div class="video-wrap">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="status" id="status">Esperando cámara...</div>
+  </div>
+
+  <div class="controls">
+    <div class="filters">
+      <button class="filter-btn active" data-filter="normal">Normal</button>
+      <button class="filter-btn" data-filter="grayscale">Blanco y Negro</button>
+      <button class="filter-btn" data-filter="sepia">Sepia</button>
+      <button class="filter-btn" data-filter="bitmap">Mapa de Bits</button>
+      <button class="filter-btn" data-filter="invert">Invertido</button>
+      <button class="filter-btn" data-filter="edges">Detección de Bordes</button>
+      <button class="filter-btn" data-filter="pixelate">Pixelado</button>
+      <button class="filter-btn" data-filter="voronoi">Patrón de Voronoi</button>
+      <button class="filter-btn" data-filter="hyperbolic">Geometría Hiperbólica</button>
+    </div>
+    <div class="row">
+      <button class="action-btn" id="startBtn">Activar Cámara</button>
+      <button class="action-btn" id="stopBtn" disabled>Apagar Cámara</button>
+      <button class="action-btn" id="switchBtn" disabled>Cambiar Cámara</button>
+      <button class="action-btn" id="snapBtn" disabled>Capturar Foto</button>
+    </div>
+  </div>
+
+  <div class="sliders">
+    <div class="slider-group">
+      <label for="detailSlider">Grano / Detalle <span id="detailValue">50</span></label>
+      <input type="range" id="detailSlider" min="0" max="100" value="50">
+    </div>
+    <div class="slider-group">
+      <label for="vignetteSlider">Sombra: borde → centro <span id="vignetteValue">0</span></label>
+      <input type="range" id="vignetteSlider" min="0" max="100" value="0">
+    </div>
+  </div>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <p class="hint" style="margin-top:6px;">
+    <strong>Grano / Detalle:</strong> afina la resolución de los patrones (pixelado, Voronoi,
+    hiperbólico, mapa de bits); en valores bajos se nota más grano fotográfico y celdas más
+    gruesas. <strong>Sombra borde → centro:</strong> aplica un viñeteado que oscurece los
+    bordes de la imagen conforme aumenta.
+  </p>
+
+  <p class="hint" style="margin-top:6px;">
+    <strong>Geometría Hiperbólica:</strong> proyecta la imagen sobre un disco de Poincaré,
+    el mismo modelo que usaba Escher en sus grabados "Circle Limit". El contenido se repite
+    y se comprime infinitamente cerca del borde, tal como ocurre en el plano hiperbólico.
+  </p>
+
+  <p class="hint">
+    Esta aplicación se ejecuta 100% en tu navegador: el video nunca sale de tu dispositivo.
+    Necesitas otorgar permiso de cámara. Si abres el archivo directamente (file://), algunos
+    navegadores pueden bloquear el acceso a la cámara; en ese caso sírvelo desde un servidor
+    local (por ejemplo <code>python3 -m http.server</code>) o súbelo a un hosting con HTTPS.
+  </p>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const switchBtn = document.getElementById('switchBtn');
+const snapBtn = document.getElementById('snapBtn');
+const errorBox = document.getElementById('errorBox');
+const detailSlider = document.getElementById('detailSlider');
+const vignetteSlider = document.getElementById('vignetteSlider');
+const detailValueEl = document.getElementById('detailValue');
+const vignetteValueEl = document.getElementById('vignetteValue');
+
+let currentFilter = 'normal';
+let stream = null;
+let rafId = null;
+let facingMode = 'user';
+let detailLevel = 50;   // 0 = grano grueso / baja resolución, 100 = detalle fino
+let vignetteLevel = 0;  // 0 = sin sombra, 100 = sombra intensa hacia el centro
+
+function mapRange(v, inMin, inMax, outMin, outMax) {
+  const t = (v - inMin) / (inMax - inMin);
+  return outMin + t * (outMax - outMin);
+}
+
+detailSlider.addEventListener('input', () => {
+  detailLevel = parseInt(detailSlider.value, 10);
+  detailValueEl.textContent = detailLevel;
+});
+
+vignetteSlider.addEventListener('input', () => {
+  vignetteLevel = parseInt(vignetteSlider.value, 10);
+  vignetteValueEl.textContent = vignetteLevel;
+});
+
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentFilter = btn.dataset.filter;
+  });
+});
+
+function showError(msg) {
+  errorBox.textContent = msg;
+  errorBox.style.display = 'block';
+}
+
+async function startCamera() {
+  errorBox.style.display = 'none';
+  statusEl.textContent = 'Solicitando permiso...';
+  try {
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 960;
+
+    statusEl.textContent = '● En vivo';
+    startBtn.textContent = 'Reiniciar Cámara';
+    stopBtn.disabled = false;
+    switchBtn.disabled = false;
+    snapBtn.disabled = false;
+
+    if (rafId) cancelAnimationFrame(rafId);
+    renderLoop();
+  } catch (err) {
+    console.error(err);
+    statusEl.textContent = 'Sin acceso a la cámara';
+    let msg = 'No se pudo acceder a la cámara: ' + err.message;
+    if (err.name === 'NotAllowedError') {
+      msg = 'Permiso de cámara denegado. Revisa los permisos del navegador y vuelve a intentarlo.';
+    } else if (err.name === 'NotFoundError') {
+      msg = 'No se encontró ninguna cámara en este dispositivo.';
+    } else if (location.protocol === 'file:') {
+      msg = 'Tu navegador puede bloquear la cámara al abrir el archivo directamente. Sirve esta página desde un servidor local o HTTPS.';
+    }
+    showError(msg);
+  }
+}
+
+function renderLoop() {
+  if (video.readyState >= 2) {
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    applyFilter(currentFilter);
+    applyGrain(getGrainIntensity());
+    applyVignette(vignetteLevel);
+  }
+  rafId = requestAnimationFrame(renderLoop);
+}
+
+// El nivel de detalle controla, según el filtro activo, la resolución/tamaño de bloque
+// (pixelado, Voronoi, hiperbólico, mapa de bits) y además añade grano fotográfico
+// cuando el valor es bajo, simulando una textura más "cruda".
+function getGrainIntensity() {
+  return Math.max(0, mapRange(detailLevel, 0, 100, 0.35, 0));
+}
+
+const grainCanvas = document.createElement('canvas');
+grainCanvas.width = 128;
+grainCanvas.height = 128;
+const grainCtx = grainCanvas.getContext('2d');
+let grainFrameCounter = 0;
+
+function regenerateGrain() {
+  const id = grainCtx.createImageData(128, 128);
+  for (let i = 0; i < id.data.length; i += 4) {
+    const v = Math.floor(Math.random() * 255);
+    id.data[i] = v; id.data[i + 1] = v; id.data[i + 2] = v; id.data[i + 3] = 255;
+  }
+  grainCtx.putImageData(id, 0, 0);
+}
+regenerateGrain();
+
+function applyGrain(intensity) {
+  if (intensity <= 0.01) return;
+  grainFrameCounter++;
+  if (grainFrameCounter % 3 === 0) regenerateGrain();
+  const pattern = ctx.createPattern(grainCanvas, 'repeat');
+  ctx.save();
+  ctx.globalAlpha = intensity;
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.fillStyle = pattern;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+}
+
+function applyVignette(amount) {
+  if (amount <= 0) return;
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+  const outerR = Math.sqrt(cx * cx + cy * cy);
+  const innerR = outerR * mapRange(amount, 0, 100, 0.75, 0.05);
+  const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, `rgba(0,0,0,${(amount / 100).toFixed(2)})`);
+  ctx.save();
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+}
+
+// ---- Estado para efectos pesados (se procesan en un lienzo reducido y luego se escalan,
+// para mantener buen rendimiento en tiempo real) ----
+let voronoiWork = null;
+let voronoiSeeds = [];
+let hyperbolicWork = null;
+let hyperbolicPhase = 0;
+
+function getVoronoiWork(w, h, count) {
+  if (!voronoiWork || voronoiWork.w !== w || voronoiWork.h !== h || voronoiWork.count !== count) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    voronoiWork = { canvas: c, ctx: c.getContext('2d', { willReadFrequently: true }), w, h, count };
+    voronoiSeeds = [];
+    for (let i = 0; i < count; i++) {
+      voronoiSeeds.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 0.6,
+        vy: (Math.random() - 0.5) * 0.6
+      });
+    }
+  }
+  return voronoiWork;
+}
+
+function voronoiEffect() {
+  // Detalle bajo -> pocas celdas grandes (más "grano"); detalle alto -> mosaico fino
+  const W = Math.round(mapRange(detailLevel, 0, 100, 55, 190));
+  const H = Math.max(1, Math.round(W * canvas.height / canvas.width));
+  const count = Math.round(mapRange(detailLevel, 0, 100, 22, 240));
+  const work = getVoronoiWork(W, H, count);
+
+  // Las celdas "flotan" suavemente para dar sensación de patrón vivo
+  for (const s of voronoiSeeds) {
+    s.x += s.vx; s.y += s.vy;
+    if (s.x < 0 || s.x > W) { s.vx *= -1; s.x = Math.max(0, Math.min(W, s.x)); }
+    if (s.y < 0 || s.y > H) { s.vy *= -1; s.y = Math.max(0, Math.min(H, s.y)); }
+  }
+
+  work.ctx.drawImage(canvas, 0, 0, W, H);
+  const sdata = work.ctx.getImageData(0, 0, W, H).data;
+  const out = work.ctx.createImageData(W, H);
+  const odata = out.data;
+
+  const seedColors = voronoiSeeds.map(s => {
+    const sx = Math.min(W - 1, Math.max(0, Math.round(s.x)));
+    const sy = Math.min(H - 1, Math.max(0, Math.round(s.y)));
+    const idx = (sy * W + sx) * 4;
+    return [sdata[idx], sdata[idx + 1], sdata[idx + 2]];
+  });
+
+  const idxMap = new Int16Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let best = -1, bestDist = Infinity;
+      for (let i = 0; i < voronoiSeeds.length; i++) {
+        const dx = x - voronoiSeeds[i].x, dy = y - voronoiSeeds[i].y;
+        const d = dx * dx + dy * dy;
+        if (d < bestDist) { bestDist = d; best = i; }
+      }
+      idxMap[y * W + x] = best;
+      const p = (y * W + x) * 4;
+      const c = seedColors[best];
+      odata[p] = c[0]; odata[p + 1] = c[1]; odata[p + 2] = c[2]; odata[p + 3] = 255;
+    }
+  }
+
+  // Bordes de celda, como en un diagrama de Voronoi real
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const here = idxMap[y * W + x];
+      const right = x + 1 < W ? idxMap[y * W + x + 1] : here;
+      const down = y + 1 < H ? idxMap[(y + 1) * W + x] : here;
+      if (here !== right || here !== down) {
+        const p = (y * W + x) * 4;
+        odata[p] = 15; odata[p + 1] = 15; odata[p + 2] = 20;
+      }
+    }
+  }
+
+  work.ctx.putImageData(out, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(work.canvas, 0, 0, W, H, 0, 0, canvas.width, canvas.height);
+}
+
+function getHyperbolicWork(w, h) {
+  if (!hyperbolicWork || hyperbolicWork.w !== w || hyperbolicWork.h !== h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    hyperbolicWork = { canvas: c, ctx: c.getContext('2d', { willReadFrequently: true }), w, h };
+  }
+  return hyperbolicWork;
+}
+
+// Proyección al estilo disco de Poincaré: el espacio hiperbólico infinito se representa
+// dentro de un círculo finito, con el patrón repitiéndose y comprimiéndose sin fin
+// a medida que se acerca al borde (igual que en los grabados "Circle Limit" de Escher).
+function hyperbolicEffect() {
+  // Detalle bajo -> teselado más grueso/grano visible; detalle alto -> repetición fina
+  const W = Math.round(mapRange(detailLevel, 0, 100, 90, 320));
+  const H = Math.max(1, Math.round(W * canvas.height / canvas.width));
+  const work = getHyperbolicWork(W, H);
+
+  work.ctx.drawImage(canvas, 0, 0, W, H);
+  const src = work.ctx.getImageData(0, 0, W, H).data;
+  const out = work.ctx.createImageData(W, H);
+  const odata = out.data;
+
+  const cx = W / 2, cy = H / 2;
+  const maxR = Math.min(W, H) / 2 * 0.98;
+  hyperbolicPhase += 0.008;
+  const tileScale = Math.min(W, H) / 6;
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - cx, dy = y - cy;
+      const r = Math.sqrt(dx * dx + dy * dy) / maxR;
+      const p = (y * W + x) * 4;
+
+      if (r >= 0.995) {
+        odata[p] = 6; odata[p + 1] = 7; odata[p + 2] = 10; odata[p + 3] = 255;
+        continue;
+      }
+
+      const theta = Math.atan2(dy, dx) + hyperbolicPhase;
+      const rh = Math.atanh(Math.min(r, 0.995)); // distancia hiperbólica: crece sin límite cerca del borde
+      let sx = cx + Math.cos(theta) * rh * tileScale;
+      let sy = cy + Math.sin(theta) * rh * tileScale;
+      sx = ((sx % W) + W) % W;
+      sy = ((sy % H) + H) % H;
+
+      const six = Math.floor(sx), siy = Math.floor(sy);
+      const sp = (siy * W + six) * 4;
+      odata[p] = src[sp]; odata[p + 1] = src[sp + 1]; odata[p + 2] = src[sp + 2]; odata[p + 3] = 255;
+    }
+  }
+
+  work.ctx.putImageData(out, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(work.canvas, 0, 0, W, H, 0, 0, canvas.width, canvas.height);
+}
+
+function applyFilter(filter) {
+  if (filter === 'normal') return;
+
+  if (filter === 'pixelate') {
+    pixelateEffect(getPixelateSize());
+    return;
+  }
+
+  if (filter === 'voronoi') {
+    voronoiEffect();
+    return;
+  }
+
+  if (filter === 'hyperbolic') {
+    hyperbolicEffect();
+    return;
+  }
+
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imgData.data;
+
+  if (filter === 'grayscale') {
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114;
+      data[i] = data[i+1] = data[i+2] = gray;
+    }
+  } else if (filter === 'sepia') {
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i+1], b = data[i+2];
+      data[i]   = Math.min(255, r * 0.393 + g * 0.769 + b * 0.189);
+      data[i+1] = Math.min(255, r * 0.349 + g * 0.686 + b * 0.168);
+      data[i+2] = Math.min(255, r * 0.272 + g * 0.534 + b * 0.131);
+    }
+  } else if (filter === 'invert') {
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 255 - data[i];
+      data[i+1] = 255 - data[i+1];
+      data[i+2] = 255 - data[i+2];
+    }
+  } else if (filter === 'bitmap') {
+    ditherBayer(data, canvas.width, canvas.height, getDitherBlock());
+  } else if (filter === 'edges') {
+    sobelEdges(imgData);
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
+function getPixelateSize() {
+  // Detalle bajo -> bloques grandes (grano grueso); detalle alto -> bloques pequeños (fino)
+  return Math.round(mapRange(detailLevel, 0, 100, 34, 3));
+}
+
+function getDitherBlock() {
+  return Math.round(mapRange(detailLevel, 0, 100, 5, 1));
+}
+
+// Dithering estilo "mapa de bits" (Bayer 4x4) -> blanco y negro puro.
+// `block` agrupa píxeles en celdas del mismo tamaño para un efecto más grueso/granulado.
+function ditherBayer(data, w, h, block) {
+  const bayer = [
+    [ 0,  8,  2, 10],
+    [12,  4, 14,  6],
+    [ 3, 11,  1,  9],
+    [15,  7, 13,  5]
+  ];
+
+  if (block <= 1) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const gray = data[idx] * 0.299 + data[idx+1] * 0.587 + data[idx+2] * 0.114;
+        const threshold = (bayer[y % 4][x % 4] + 0.5) / 16 * 255;
+        const value = gray > threshold ? 255 : 0;
+        data[idx] = data[idx+1] = data[idx+2] = value;
+      }
+    }
+    return;
+  }
+
+  for (let by = 0; by < h; by += block) {
+    for (let bx = 0; bx < w; bx += block) {
+      let sum = 0, count = 0;
+      const yEnd = Math.min(h, by + block), xEnd = Math.min(w, bx + block);
+      for (let y = by; y < yEnd; y++) {
+        for (let x = bx; x < xEnd; x++) {
+          const idx = (y * w + x) * 4;
+          sum += data[idx] * 0.299 + data[idx+1] * 0.587 + data[idx+2] * 0.114;
+          count++;
+        }
+      }
+      const avgGray = sum / count;
+      const matX = (bx / block) % 4, matY = (by / block) % 4;
+      const threshold = (bayer[matY | 0][matX | 0] + 0.5) / 16 * 255;
+      const value = avgGray > threshold ? 255 : 0;
+      for (let y = by; y < yEnd; y++) {
+        for (let x = bx; x < xEnd; x++) {
+          const idx = (y * w + x) * 4;
+          data[idx] = data[idx+1] = data[idx+2] = value;
+        }
+      }
+    }
+  }
+}
+
+// Detección de bordes (Sobel) sobre escala de grises
+function sobelEdges(imgData) {
+  const { width: w, height: h, data } = imgData;
+  const gray = new Uint8ClampedArray(w * h);
+  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+    gray[j] = data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114;
+  }
+  const out = new Uint8ClampedArray(data.length);
+  const gx = [-1,0,1,-2,0,2,-1,0,1];
+  const gy = [-1,-2,-1,0,0,0,1,2,1];
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      let sx = 0, sy = 0, k = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const val = gray[(y+dy)*w + (x+dx)];
+          sx += val * gx[k];
+          sy += val * gy[k];
+          k++;
+        }
+      }
+      const mag = Math.min(255, Math.sqrt(sx*sx + sy*sy));
+      const idx = (y*w + x) * 4;
+      out[idx] = out[idx+1] = out[idx+2] = mag;
+      out[idx+3] = 255;
+    }
+  }
+  for (let i = 0; i < data.length; i++) data[i] = out[i];
+}
+
+function pixelateEffect(size) {
+  const w = canvas.width, h = canvas.height;
+  for (let y = 0; y < h; y += size) {
+    for (let x = 0; x < w; x += size) {
+      const px = ctx.getImageData(x, y, 1, 1).data;
+      ctx.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`;
+      ctx.fillRect(x, y, size, size);
+    }
+  }
+}
+
+function stopCamera() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  video.srcObject = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  statusEl.textContent = 'Cámara apagada';
+  startBtn.textContent = 'Activar Cámara';
+  stopBtn.disabled = true;
+  switchBtn.disabled = true;
+  snapBtn.disabled = true;
+}
+
+startBtn.addEventListener('click', startCamera);
+stopBtn.addEventListener('click', stopCamera);
+
+switchBtn.addEventListener('click', () => {
+  facingMode = facingMode === 'user' ? 'environment' : 'user';
+  startCamera();
+});
+
+snapBtn.addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = `foto-${currentFilter}-${Date.now()}.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+// Apagado automático al cerrar/recargar la pestaña o navegar fuera.
+window.addEventListener('beforeunload', stopCamera);
+window.addEventListener('pagehide', stopCamera);
+
+// Apagado automático también al minimizar/ocultar la pestaña (más confiable en móvil,
+// donde beforeunload/pagehide no siempre se disparan al cerrar la app).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopCamera();
+});
+</script>
+</body>
+</html>
